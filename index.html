@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PoE 地圖詞綴篩選器 (前綴 / 後綴)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --background: #0f1115;
+      --card: #181b22;
+      --border: #2a2f3a;
+      --foreground: #e6e8ec;
+      --muted-foreground: #9ca3af;
+      --placeholder: #6b7280;
+      --primary: #d97706;
+      --primary-foreground: #ffffff;
+      --warning: #f59e0b;
+      --error: #ef4444;
+      --chart-1: #3b82f6;
+      --chart-2: #10b981;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --background: #f8fafc;
+        --card: #ffffff;
+        --border: #e2e8f0;
+        --foreground: #0f172a;
+        --muted-foreground: #64748b;
+        --placeholder: #94a3b8;
+        --primary: #b45309;
+        --primary-foreground: #ffffff;
+        --warning: #d97706;
+        --error: #dc2626;
+        --chart-1: #2563eb;
+        --chart-2: #059669;
+      }
+    }
+
+    .mod-row:hover {
+      border-color: var(--primary);
+    }
+    .mod-row.selected {
+      border-color: var(--primary);
+      background-color: color-mix(in srgb, var(--primary) 10%, var(--card));
+    }
+    .chip-btn.active {
+      background-color: var(--primary);
+      color: var(--primary-foreground);
+      border-color: var(--primary);
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="max-w-7xl mx-auto px-3 sm:px-6 py-4 space-y-4">
+
+    <!-- Header -->
+    <header class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-lg sm:text-xl font-bold tracking-tight flex items-center gap-2">
+          <span>PoE 地圖詞綴正則篩選器</span>
+          <span class="text-xs font-medium px-2 py-0.5 rounded-full bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)]">3.30 T16 + T17</span>
+        </h1>
+        <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+          依前綴 / 後綴分類勾選詞綴，自動產生 0 誤判遊戲內搜尋正則字串（支援繁中與英文客戶端）。
+        </p>
+      </div>
+
+      <!-- Mode & Language Controls -->
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="inline-flex rounded-lg border border-[var(--border)] bg-[var(--card)] p-0.5 text-xs">
+          <button id="mode-exclude" type="button" class="px-2.5 py-1 rounded-md font-medium transition">排除模式 (!)</button>
+          <button id="mode-include" type="button" class="px-2.5 py-1 rounded-md font-medium transition">包含模式</button>
+        </div>
+        <div class="inline-flex rounded-lg border border-[var(--border)] bg-[var(--card)] p-0.5 text-xs">
+          <button id="lang-tw" type="button" class="px-2.5 py-1 rounded-md font-medium transition">繁中正則</button>
+          <button id="lang-en" type="button" class="px-2.5 py-1 rounded-md font-medium transition">EN 正則</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Sticky Output Panel -->
+    <section class="sticky top-2 z-20 bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 sm:p-4 shadow-sm space-y-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 text-xs">
+          <span class="font-semibold">生成篩選文字</span>
+          <span id="selected-badge" class="px-2 py-0.5 rounded-full bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)] tabular-nums">已選 0 條</span>
+          <span id="char-count" class="px-2 py-0.5 rounded-full bg-[var(--background)] border border-[var(--border)] tabular-nums font-mono">0 / 250</span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <label class="flex items-center gap-1.5 text-[var(--muted-foreground)]">
+            <span>最低數量%</span>
+            <input id="min-quant" type="number" min="0" max="999" placeholder="例: 80"
+              class="w-16 px-2 py-1 rounded-md bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] text-xs font-mono focus:outline-none focus:border-[var(--primary)]" />
+          </label>
+          <label class="flex items-center gap-1.5 text-[var(--muted-foreground)]">
+            <span>最低怪群%</span>
+            <input id="min-pack" type="number" min="0" max="999" placeholder="例: 30"
+              class="w-16 px-2 py-1 rounded-md bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] text-xs font-mono focus:outline-none focus:border-[var(--primary)]" />
+          </label>
+          <button id="copy-btn" type="button"
+            class="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium text-xs hover:opacity-90 active:scale-95 transition cursor-pointer">
+            複製篩選文字
+          </button>
+        </div>
+      </div>
+
+      <div class="relative">
+        <textarea id="regex-output" readonly rows="2"
+          placeholder="請在下方勾選地圖詞綴，或輸入最低數量/怪群百分比..."
+          class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] font-mono text-xs sm:text-sm text-[var(--foreground)] resize-none focus:outline-none focus:border-[var(--primary)]"></textarea>
+      </div>
+
+      <div id="overflow-warning" class="hidden text-xs px-3 py-2 rounded-lg border border-[var(--warning)] text-[var(--warning)] bg-[var(--background)] space-y-1">
+        <div class="font-semibold">超過 PoE1 遊戲內搜尋欄 250 字元上限！已自動幫你拆分為多段，可依序複製使用：</div>
+        <div id="overflow-parts" class="space-y-1.5"></div>
+      </div>
+    </section>
+
+    <!-- Search & Filter Bar -->
+    <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 sm:p-4 space-y-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="relative flex-1 min-w-[200px]">
+          <input id="search-input" type="search" placeholder="搜尋詞綴（支援繁中、英文、詞綴名，例如：反射、偷取、回復、reflect...）"
+            class="w-full pl-3 pr-8 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-xs sm:text-sm text-[var(--foreground)] placeholder:text-[var(--placeholder)] focus:outline-none focus:border-[var(--primary)]" />
+          <button id="clear-search" type="button" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] px-1">✕</button>
+        </div>
+
+        <div class="inline-flex rounded-lg border border-[var(--border)] bg-[var(--background)] p-0.5 text-xs">
+          <button data-tier="all" type="button" class="tier-btn chip-btn active px-2.5 py-1 rounded-md transition">全部</button>
+          <button data-tier="t16" type="button" class="tier-btn chip-btn px-2.5 py-1 rounded-md transition">T16</button>
+          <button data-tier="t17" type="button" class="tier-btn chip-btn px-2.5 py-1 rounded-md transition">T17</button>
+        </div>
+
+        <label class="flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer select-none">
+          <input id="only-checked" type="checkbox" class="accent-[var(--primary)]" />
+          <span>僅顯示已勾選</span>
+        </label>
+      </div>
+
+      <!-- Category Chips & Quick Presets -->
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-1.5 text-xs" id="category-chips">
+          <button data-cat="all" type="button" class="cat-btn chip-btn active px-2.5 py-1 rounded-full border border-[var(--border)] transition">全部分類</button>
+          <button data-cat="reflect" type="button" class="cat-btn chip-btn px-2.5 py-1 rounded-full border border-[var(--border)] transition">反射傷害</button>
+          <button data-cat="recovery" type="button" class="cat-btn chip-btn px-2.5 py-1 rounded-full border border-[var(--border)] transition">回復/偷取/冷卻</button>
+          <button data-cat="curse" type="button" class="cat-btn chip-btn px-2.5 py-1 rounded-full border border-[var(--border)] transition">詛咒/光環</button>
+          <button data-cat="defence" type="button" class="cat-btn chip-btn px-2.5 py-1 rounded-full border border-[var(--border)] transition">抗性/防禦</button>
+          <button data-cat="offence" type="button" class="cat-btn chip-btn px-2.5 py-1 rounded-full border border-[var(--border)] transition">怪物傷害/暴擊</button>
+          <button data-cat="ground" type="button" class="cat-btn chip-btn px-2.5 py-1 rounded-full border border-[var(--border)] transition">地面效果</button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5 text-xs">
+          <button id="preset-danger" type="button" class="px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] transition cursor-pointer">
+            常見高危 (雙反/無回/無偷)
+          </button>
+          <button id="select-visible" type="button" class="px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] transition cursor-pointer">
+            全選篩選結果
+          </button>
+          <button id="clear-all" type="button" class="px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--error)] text-[var(--muted-foreground)] hover:text-[var(--error)] transition cursor-pointer">
+            清空勾選
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Mobile Affix Tabs -->
+    <div class="flex lg:hidden rounded-lg border border-[var(--border)] bg-[var(--card)] p-1 text-xs">
+      <button data-pane="both" type="button" class="pane-btn chip-btn active flex-1 py-1.5 rounded-md font-medium">全部顯示</button>
+      <button data-pane="prefix" type="button" class="pane-btn chip-btn flex-1 py-1.5 rounded-md font-medium">前綴 (Prefix)</button>
+      <button data-pane="suffix" type="button" class="pane-btn chip-btn flex-1 py-1.5 rounded-md font-medium">後綴 (Suffix)</button>
+    </div>
+
+    <!-- Prefix & Suffix Columns -->
+    <main class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+      <!-- Prefix Column -->
+      <section id="prefix-section" class="bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden">
+        <div class="px-4 py-3 border-b border-[var(--border)] flex items-center justify-between bg-[var(--background)]">
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-[var(--chart-1)]"></span>
+            <h2 class="text-sm font-bold">前綴 (Prefix)</h2>
+          </div>
+          <span id="prefix-stats" class="text-xs text-[var(--muted-foreground)] tabular-nums">0 條</span>
+        </div>
+        <div id="prefix-list" class="p-2.5 space-y-2"></div>
+      </section>
+
+      <!-- Suffix Column -->
+      <section id="suffix-section" class="bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden">
+        <div class="px-4 py-3 border-b border-[var(--border)] flex items-center justify-between bg-[var(--background)]">
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-[var(--chart-2)]"></span>
+            <h2 class="text-sm font-bold">後綴 (Suffix)</h2>
+          </div>
+          <span id="suffix-stats" class="text-xs text-[var(--muted-foreground)] tabular-nums">0 條</span>
+        </div>
+        <div id="suffix-list" class="p-2.5 space-y-2"></div>
+      </section>
+    </main>
+
+  </div>
+
+  <script>
+    const MAP_MODS = [{"id":"t16_armoured","name":"Armoured","affix":"prefix","tier":"t16","en":["+#% Monster Physical Damage Reduction"],"zh_tw":["+#% 怪物物理傷害減免"],"tags":["offence"],"token_tw":"害減","token_en":"duct"},{"id":"t16_hexproof","name":"Hexproof","affix":"prefix","tier":"t16","en":["Monsters are Hexproof"],"zh_tw":["怪物不能受到詛咒"],"tags":["curse","defence"],"token_tw":"到詛","token_en":"e he"},{"id":"t16_hexwarded","name":"Hexwarded","affix":"prefix","tier":"t16","en":["#% less effect of Curses on Monsters"],"zh_tw":["對怪物的詛咒有 #% 更少效果"],"tags":["curse"],"token_tw":"咒有","token_en":"f cu"},{"id":"t16_resistant","name":"Resistant","affix":"prefix","tier":"t16","en":["+#% Monster Elemental Resistances","+#% Monster Chaos Resistance"],"zh_tw":["+#% 怪物的元素抗性","+#% 怪物的混沌抗性"],"tags":["defence"],"token_tw":"物的.*抗性","token_en":"er e|os r"},{"id":"t16_unwavering","name":"Unwavering","affix":"prefix","tier":"t16","en":["#% more Monster Life","Monsters cannot be Stunned"],"zh_tw":["#% 更多怪物生命","怪物不會被暈眩"],"tags":["defence"],"token_tw":"多怪|不會","token_en":"r li|be s"},{"id":"t16_fecund","name":"Fecund","affix":"prefix","tier":"t16","en":["#% more Monster Life"],"zh_tw":["#% 更多怪物生命"],"tags":["defence"],"token_tw":"多怪","token_en":"r li"},{"id":"t16_unstoppable","name":"Unstoppable","affix":"prefix","tier":"t16","en":["Monsters cannot be Taunted","Monsters' Action Speed cannot be modified to below Base Value","Monsters' Movement Speed cannot be modified to below Base Value"],"zh_tw":["怪物不能被嘲諷","怪物的行動速度不能被調整至低於基礎值","怪物的移動速度不能被調整至低於基礎值"],"tags":["offence"],"token_tw":"能被","token_en":"be t|' ac|' mo"},{"id":"t16_impervious","name":"Impervious","affix":"prefix","tier":"t16","en":["Monsters have a #% chance to avoid Poison, Impale, and Bleeding"],"zh_tw":["怪物有 #% 機率避免中毒、穿刺和流血"],"tags":[],"token_tw":"、穿","token_en":"blee"},{"id":"t16_oppressive","name":"Oppressive","affix":"prefix","tier":"t16","en":["Monsters have +#% chance to Suppress Spell Damage"],"zh_tw":["怪物有 +#% 機率壓抑法術傷害"],"tags":["offence","defence"],"token_tw":"率壓","token_en":"o su"},{"id":"t16_buffered","name":"Buffered","affix":"prefix","tier":"t16","en":["Monsters gain #% of Maximum Life as Extra Maximum Energy Shield"],"zh_tw":["怪物獲得 #% 最大生命的額外最大能量護盾"],"tags":["defence"],"token_tw":"命的","token_en":"a ma"},{"id":"t16_titan_s","name":"Titan's","affix":"prefix","tier":"t16","en":["Unique Boss has #% increased Life","Unique Boss has #% increased Area of Effect"],"zh_tw":["傳奇頭目增加 #% 生命","傳奇頭目增加 #% 範圍技能"],"tags":["defence"],"token_tw":"增加.*生命|圍技","token_en":"d li|has.*effe"},{"id":"t16_savage","name":"Savage","affix":"prefix","tier":"t16","en":["#% increased Monster Damage"],"zh_tw":["增加 #% 怪物傷害"],"tags":["offence"],"token_tw":"增加.*物傷","token_en":"d monster d"},{"id":"t16_burning","name":"Burning","affix":"prefix","tier":"t16","en":["Monsters deal #% extra Physical Damage as Fire"],"zh_tw":["怪物造成 #% 額外物理傷害視為火焰"],"tags":["offence"],"token_tw":"火焰","token_en":"as fi"},{"id":"t16_freezing","name":"Freezing","affix":"prefix","tier":"t16","en":["Monsters deal #% extra Physical Damage as Cold"],"zh_tw":["怪物造成 #% 額外物理傷害視為冰冷"],"tags":["offence"],"token_tw":"為冰","token_en":"as c"},{"id":"t16_shocking","name":"Shocking","affix":"prefix","tier":"t16","en":["Monsters deal #% extra Physical Damage as Lightning"],"zh_tw":["怪物造成 #% 額外物理傷害視為閃電"],"tags":["offence"],"token_tw":"為閃","token_en":"as l"},{"id":"t16_profane","name":"Profane","affix":"prefix","tier":"t16","en":["Monsters gain #% of their Physical Damage as Extra Chaos Damage","Monsters Inflict Withered for # seconds on Hit"],"zh_tw":["怪物獲得等同它們 #% 物理傷害的額外混沌傷害","怪物擊中時造成凋零 # 秒"],"tags":["offence"],"token_tw":"同它|時造成凋","token_en":"os d|s inflict w"},{"id":"t16_fleet","name":"Fleet","affix":"prefix","tier":"t16","en":["#% increased Monster Movement Speed","#% increased Monster Attack Speed","#% increased Monster Cast Speed"],"zh_tw":["增加 #% 怪物移動速度","增加 #% 怪物攻擊速度","增加 #% 怪物施放速度"],"tags":["offence"],"token_tw":"物移|物攻擊速|物施","token_en":"r mo|er a|r cas"},{"id":"t16_conflagrating","name":"Conflagrating","affix":"prefix","tier":"t16","en":["All Monster Damage from Hits always Ignites"],"zh_tw":["怪物傷害必定造成點燃"],"tags":["offence"],"token_tw":"定造","token_en":"ites"},{"id":"t16_impaling","name":"Impaling","affix":"prefix","tier":"t16","en":["Monsters' Attacks have #% chance to Impale on Hit"],"zh_tw":["怪物的攻擊擊中時有 #% 機率造成穿刺"],"tags":[],"token_tw":"率造成穿","token_en":"ks h"},{"id":"t16_empowered","name":"Empowered","affix":"prefix","tier":"t16","en":["Monsters have a #% chance to Ignite, Freeze and Shock on Hit"],"zh_tw":["擊中時，怪物有 #% 機率點燃、冰凍和感電"],"tags":[],"token_tw":"率點","token_en":"o ig"},{"id":"t16_overlord_s","name":"Overlord's","affix":"prefix","tier":"t16","en":["Unique Boss deals #% increased Damage","Unique Boss has #% increased Attack and Cast Speed"],"zh_tw":["傳奇頭目增加 #% 傷害","傳奇頭目增加 #% 攻擊速度及施放速度"],"tags":["offence"],"token_tw":"傳奇.*傷害|及施","token_en":"d da|d at"},{"id":"t16_punishing","name":"Punishing","affix":"prefix","tier":"t16","en":["Monsters reflect #% of Physical Damage"],"zh_tw":["怪物反射 #% 物理傷害"],"tags":["reflect","offence"],"token_tw":"反射.*物理","token_en":"f ph"},{"id":"t16_mirrored","name":"Mirrored","affix":"prefix","tier":"t16","en":["Monsters reflect #% of Elemental Damage"],"zh_tw":["怪物反射 #% 元素傷害"],"tags":["reflect","offence"],"token_tw":"反射.*元素","token_en":"f el"},{"id":"t16_of_balance","name":"of Balance","affix":"suffix","tier":"t16","en":["Players cannot inflict Exposure"],"zh_tw":["玩家不能造成曝曬"],"tags":[],"token_tw":"成曝","token_en":"expo"},{"id":"t16_of_congealment","name":"of Congealment","affix":"suffix","tier":"t16","en":["Monsters cannot be Leeched from"],"zh_tw":["怪物無法被偷取"],"tags":["recovery"],"token_tw":"法被","token_en":"be l"},{"id":"t16_of_drought","name":"of Drought","affix":"suffix","tier":"t16","en":["Players gain #% reduced Flask Charges"],"zh_tw":["玩家獲得的藥劑充能減少 #%"],"tags":[],"token_tw":"充能","token_en":"d fl"},{"id":"t16_of_exposure","name":"of Exposure","affix":"suffix","tier":"t16","en":["Players have -#% to all maximum Resistances"],"zh_tw":["玩家 -#% 全部最大抗性"],"tags":["defence"],"token_tw":"大抗","token_en":"m re"},{"id":"t16_of_impotence","name":"of Impotence","affix":"suffix","tier":"t16","en":["Players have #% less Area of Effect"],"zh_tw":["玩家有 #% 更少的範圍效果"],"tags":[],"token_tw":"少的","token_en":"ss are"},{"id":"t16_of_insulation","name":"of Insulation","affix":"suffix","tier":"t16","en":["Monsters have #% chance to Avoid Elemental Ailments"],"zh_tw":["怪物有 #% 機率避免元素異常狀態"],"tags":[],"token_tw":"免元","token_en":"ailm"},{"id":"t16_of_miring","name":"of Miring","affix":"suffix","tier":"t16","en":["Monsters have #% increased Accuracy Rating","Players have -#% to amount of Suppressed Spell Damage Prevented"],"zh_tw":["怪物增加 #% 命中值","玩家承受的壓抑法術傷害預防減少 -#%"],"tags":["offence","defence"],"token_tw":"增加.*中值|害預","token_en":"d acc|e pr"},{"id":"t16_of_rust","name":"of Rust","affix":"suffix","tier":"t16","en":["Players have #% less Armour","Players have #% reduced Chance to Block"],"zh_tw":["玩家有 #% 更少護甲","玩家減少 #% 格擋率"],"tags":["defence"],"token_tw":"少護|家減.*擋率","token_en":"s arm|d ch"},{"id":"t16_of_smothering","name":"of Smothering","affix":"suffix","tier":"t16","en":["Players have #% less Recovery Rate of Life and Energy Shield"],"zh_tw":["玩家有 #% 更少生命和能量護盾恢復率"],"tags":["recovery","defence"],"token_tw":"命和","token_en":"ss r"},{"id":"t16_of_stasis","name":"of Stasis","affix":"suffix","tier":"t16","en":["Players cannot Regenerate Life, Mana or Energy Shield"],"zh_tw":["玩家不能回復生命、魔力和能量護盾"],"tags":["recovery","defence"],"token_tw":"回復","token_en":"a or"},{"id":"t16_of_toughness","name":"of Toughness","affix":"suffix","tier":"t16","en":["Monsters take #% reduced Extra Damage from Critical Strikes"],"zh_tw":["減少 #% 怪物承受的暴擊傷害"],"tags":["offence"],"token_tw":"物承","token_en":"ikes"},{"id":"t16_of_fatigue","name":"of Fatigue","affix":"suffix","tier":"t16","en":["Players have #% less Cooldown Recovery Rate"],"zh_tw":["玩家有 #% 更少冷卻時間恢復率"],"tags":["recovery"],"token_tw":"冷卻","token_en":"cool"},{"id":"t16_of_transience","name":"of Transience","affix":"suffix","tier":"t16","en":["Buffs on Players expire #% faster"],"zh_tw":["玩家身上的增益效果加速 #% 失效"],"tags":[],"token_tw":"增益","token_en":"yers e"},{"id":"t16_of_doubt","name":"of Doubt","affix":"suffix","tier":"t16","en":["Players have #% reduced effect of Non-Curse Auras from Skills"],"zh_tw":["玩家減少 #% 來自技能的非詛咒光環效果"],"tags":["curse"],"token_tw":"咒光","token_en":"-cur"},{"id":"t16_of_imprecision","name":"of Imprecision","affix":"suffix","tier":"t16","en":["Players have #% less Accuracy Rating"],"zh_tw":["玩家有 #% 更少命中值"],"tags":[],"token_tw":"少命","token_en":"ss ac"},{"id":"t16_of_blinding","name":"of Blinding","affix":"suffix","tier":"t16","en":["Monsters Blind on Hit"],"zh_tw":["怪物擊中時致盲"],"tags":[],"token_tw":"時致","token_en":"rs b"},{"id":"t16_of_venom","name":"of Venom","affix":"suffix","tier":"t16","en":["Monsters Poison on Hit"],"zh_tw":["被怪物擊中時中毒"],"tags":[],"token_tw":"時中","token_en":"rs p"},{"id":"t16_of_deadliness","name":"of Deadliness","affix":"suffix","tier":"t16","en":["Monsters have #% increased Critical Strike Chance","+#% to Monster Critical Strike Multiplier"],"zh_tw":["怪物增加 #% 暴擊率","怪物暴擊加成 +#%"],"tags":["offence"],"token_tw":"擊率|加成","token_en":"ke c|e mu"},{"id":"t16_abhorrent","name":"Abhorrent","affix":"prefix","tier":"t16","en":["Area is inhabited by Abominations"],"zh_tw":["區域含有大量被創造生物"],"tags":[],"token_tw":"創造","token_en":"abom"},{"id":"t16_antagonist_s","name":"Antagonist's","affix":"prefix","tier":"t16","en":["#% increased number of Rare Monsters"],"zh_tw":["增加 #% 稀有怪物的數量"],"tags":[],"token_tw":"物的數","token_en":"f ra"},{"id":"t16_bipedal","name":"Bipedal","affix":"prefix","tier":"t16","en":["Area is inhabited by Humanoids"],"zh_tw":["區域含有許多人型生物"],"tags":[],"token_tw":"人型","token_en":"by h"},{"id":"t16_capricious","name":"Capricious","affix":"prefix","tier":"t16","en":["Area is inhabited by Goatmen"],"zh_tw":["區域含有許多羊男"],"tags":[],"token_tw":"多羊","token_en":"atme"},{"id":"t16_ceremonial","name":"Ceremonial","affix":"prefix","tier":"t16","en":["Area contains many Totems"],"zh_tw":["區域含有許多圖騰"],"tags":[],"token_tw":"多圖","token_en":"many"},{"id":"t16_chaining","name":"Chaining","affix":"prefix","tier":"t16","en":["Monsters' skills Chain 2 additional times"],"zh_tw":["怪物的技能額外連鎖 # 次"],"tags":["offence"],"token_tw":"外連","token_en":"' sk"},{"id":"t16_demonic","name":"Demonic","affix":"prefix","tier":"t16","en":["Area is inhabited by Demons"],"zh_tw":["區域含有許多惡魔"],"tags":[],"token_tw":"多惡","token_en":"by d"},{"id":"t16_emanant","name":"Emanant","affix":"prefix","tier":"t16","en":["Area is inhabited by ranged monsters"],"zh_tw":["區域含有許多遠程怪物"],"tags":[],"token_tw":"多遠","token_en":"by r"},{"id":"t16_enthralled","name":"Enthralled","affix":"prefix","tier":"t16","en":["Unique Bosses are Possessed"],"zh_tw":["傳奇頭目被附身"],"tags":[],"token_tw":"目被","token_en":"poss"},{"id":"t16_feasting","name":"Feasting","affix":"prefix","tier":"t16","en":["Area is inhabited by Cultists of Kitava"],"zh_tw":["區域內有許多奇塔弗的信徒"],"tags":[],"token_tw":"塔弗","token_en":"by c"},{"id":"t16_feral","name":"Feral","affix":"prefix","tier":"t16","en":["Area is inhabited by Animals"],"zh_tw":["區域含有許多動物"],"tags":[],"token_tw":"動物","token_en":"anim"},{"id":"t16_haunting","name":"Haunting","affix":"prefix","tier":"t16","en":["Area is inhabited by Ghosts"],"zh_tw":["區域內有許多鬼魂"],"tags":[],"token_tw":"多鬼","token_en":"ghos"},{"id":"t16_lunar","name":"Lunar","affix":"prefix","tier":"t16","en":["Area is inhabited by Lunaris fanatics"],"zh_tw":["區域內有許多月影神信徒"],"tags":[],"token_tw":"多月","token_en":"by l"},{"id":"t16_multifarious","name":"Multifarious","affix":"prefix","tier":"t16","en":["Area has increased monster variety"],"zh_tw":["地圖裡的怪物種類被增加了"],"tags":[],"token_tw":"加了","token_en":"arie"},{"id":"t16_skeletal","name":"Skeletal","affix":"prefix","tier":"t16","en":["Area is inhabited by Skeletons"],"zh_tw":["區域含有許多骷髏"],"tags":[],"token_tw":"多骷","token_en":"elet"},{"id":"t16_slithering","name":"Slithering","affix":"prefix","tier":"t16","en":["Area is inhabited by Sea Witches and their Spawn"],"zh_tw":["區域含有許多海巫和它的召喚物"],"tags":[],"token_tw":"和它","token_en":"a wi"},{"id":"t16_solar","name":"Solar","affix":"prefix","tier":"t16","en":["Area is inhabited by Solaris fanatics"],"zh_tw":["區域內有許多日耀神信徒"],"tags":[],"token_tw":"多日","token_en":"lari"},{"id":"t16_splitting","name":"Splitting","affix":"prefix","tier":"t16","en":["Monsters fire 2 additional Projectiles"],"zh_tw":["怪物額外發射 # 個投射物"],"tags":["offence"],"token_tw":"個投","token_en":"rs fi"},{"id":"t16_twinned","name":"Twinned","affix":"prefix","tier":"t16","en":["Area contains two Unique Bosses"],"zh_tw":["地圖含有兩個傳奇頭目"],"tags":[],"token_tw":"個傳","token_en":"ns t"},{"id":"t16_undead","name":"Undead","affix":"prefix","tier":"t16","en":["Area is inhabited by Undead"],"zh_tw":["區域含有許多不死生物"],"tags":[],"token_tw":"不死","token_en":"by u"},{"id":"t16_of_bloodlines","name":"of Bloodlines","affix":"suffix","tier":"t16","en":["#% more Magic Monsters"],"zh_tw":["魔法怪物多 #%"],"tags":[],"token_tw":"物多","token_en":"e mag"},{"id":"t16_of_carnage","name":"of Carnage","affix":"suffix","tier":"t16","en":["Monsters Maim on Hit with Attacks"],"zh_tw":["怪物攻擊擊中時造成癱瘓"],"tags":[],"token_tw":"時造成癱","token_en":"rs m"},{"id":"t16_of_consecration","name":"of Consecration","affix":"suffix","tier":"t16","en":["Area has patches of Consecrated Ground"],"zh_tw":["區域有數道奉獻地面"],"tags":["ground"],"token_tw":"域有","token_en":"nsec"},{"id":"t16_of_desecration","name":"of Desecration","affix":"suffix","tier":"t16","en":["Area has patches of desecrated ground"],"zh_tw":["地圖含有腐化地面"],"tags":["ground"],"token_tw":"化地","token_en":"esec"},{"id":"t16_of_endurance","name":"of Endurance","affix":"suffix","tier":"t16","en":["Monsters gain an Endurance Charge on Hit"],"zh_tw":["怪物擊中時獲得 1 顆耐力球"],"tags":[],"token_tw":"時獲.*力球","token_en":"s gain an endurance charge o"},{"id":"t16_of_enervation","name":"of Enervation","affix":"suffix","tier":"t16","en":["Monsters steal Power, Frenzy and Endurance charges on Hit"],"zh_tw":["怪物擊中時偷取暴擊、狂怒和耐力球"],"tags":["offence"],"token_tw":"取暴","token_en":"rs s"},{"id":"t16_of_flames","name":"of Flames","affix":"suffix","tier":"t16","en":["Area has patches of Burning Ground"],"zh_tw":["地圖含有燃燒地面"],"tags":["ground"],"token_tw":"有燃","token_en":"burn"},{"id":"t16_of_frenzy","name":"of Frenzy","affix":"suffix","tier":"t16","en":["Monsters gain a Frenzy Charge on Hit"],"zh_tw":["怪物擊中時獲得 1 顆狂怒球"],"tags":[],"token_tw":"時獲.*怒球","token_en":"s gain a f"},{"id":"t16_of_giants","name":"of Giants","affix":"suffix","tier":"t16","en":["Monsters have 45% increased Area of Effect"],"zh_tw":["怪物增加 #% 範圍效果"],"tags":[],"token_tw":"物增.*圍效","token_en":"mons.*effe"},{"id":"t16_of_ice","name":"of Ice","affix":"suffix","tier":"t16","en":["Area has patches of Chilled Ground"],"zh_tw":["地圖含有冰緩地面"],"tags":["ground"],"token_tw":"冰緩","token_en":"chil"},{"id":"t16_of_impedance","name":"of Impedance","affix":"suffix","tier":"t16","en":["Monsters Hinder on Hit with Spells"],"zh_tw":["怪物法術擊中時造成阻礙"],"tags":[],"token_tw":"時造成阻","token_en":"s hi"},{"id":"t16_of_lightning","name":"of Lightning","affix":"suffix","tier":"t16","en":["Area has patches of Shocked Ground which increase Damage taken by 20%"],"zh_tw":["區域內有感電地面，使承受傷害增加 #%"],"tags":["ground","offence"],"token_tw":"使承","token_en":"ch i"},{"id":"t16_of_power","name":"of Power","affix":"suffix","tier":"t16","en":["Monsters gain a Power Charge on Hit"],"zh_tw":["怪物擊中時獲得 1 顆暴擊球"],"tags":["offence"],"token_tw":"時獲.*擊球","token_en":"s gain a p"},{"id":"t17_action_speed","name":"Action Speed","affix":"suffix","tier":"t17","en":["Players have #% reduced Action Speed for each time they've used a Skill Recently"],"zh_tw":["玩家近期每使用過一個技能，行動速度減少 #%"],"tags":["offence","t17"],"token_tw":"一個","token_en":"a sk"},{"id":"t17_debuff_expire_slower","name":"Debuff Expire Slower","affix":"suffix","tier":"t17","en":["Debuffs on Monsters expire #% faster"],"zh_tw":["怪物身上的減益效果消逝加速 #%"],"tags":["t17"],"token_tw":"果消","token_en":"debu"},{"id":"t17_desolation","name":"Desolation","affix":"prefix","tier":"t17","en":["Area has patches of Awakeners' Desolation"],"zh_tw":["區域內含有覺醒者之殤"],"tags":["ground","t17"],"token_tw":"之殤","token_en":"' de"},{"id":"t17_drowning_orbs","name":"Drowning Orbs","affix":"prefix","tier":"t17","en":["Area contains Drowning Orbs"],"zh_tw":["區域內含有溺亡之球"],"tags":["t17"],"token_tw":"之球","token_en":"drow"},{"id":"t17_enemy_auras","name":"Enemy Auras","affix":"prefix","tier":"t17","en":["Auras from Player Skills which affect Allies also affect Enemies"],"zh_tw":["來自玩家技能、且可以影響友方的光環會同時影響敵人"],"tags":["curse","t17"],"token_tw":"、且","token_en":"alli"},{"id":"t17_labyrinth_hazards","name":"Labyrinth Hazards","affix":"prefix","tier":"t17","en":["Area contains Labyrinth Hazards"],"zh_tw":["區域內含有昇華迷宮陷阱"],"tags":["t17"],"token_tw":"宮陷","token_en":"abyr"},{"id":"t17_less_defences","name":"Less Defences","affix":"suffix","tier":"t17","en":["Players have #% less Defences"],"zh_tw":["玩家的防禦減少 #%"],"tags":["defence","t17"],"token_tw":"的防","token_en":"defe"},{"id":"t17_less_flask_effect","name":"Less Flask Effect","affix":"suffix","tier":"t17","en":["Players have #% less effect of Flasks applied to them"],"zh_tw":["#%更少施加於玩家的藥劑效果"],"tags":["t17"],"token_tw":"劑效","token_en":"asks"},{"id":"t17_less_leech_cap","name":"Less Leech Cap","affix":"suffix","tier":"t17","en":["Players have #% reduced Maximum total Life, Mana and Energy Shield Recovery per second from Leech"],"zh_tw":["玩家減少 #% 最大總生命、魔力和偷取每秒能量護盾恢復"],"tags":["recovery","defence","t17"],"token_tw":"取每","token_en":"al l"},{"id":"t17_marked_for_death","name":"Marked For Death","affix":"suffix","tier":"t17","en":["Players are Marked for Death for # seconds after killing a Rare or Unique monster"],"zh_tw":["玩家擊殺稀有或傳奇怪物後被標記死亡，持續 # 秒"],"tags":["t17"],"token_tw":"亡，","token_en":"afte"},{"id":"t17_marked_ground","name":"Marked Ground","affix":"prefix","tier":"t17","en":["Area contains patches of moving Marked Ground, inflicting random Marks"],"zh_tw":["區域內含有數片會施加隨機印記的移動印記地面"],"tags":["ground","t17"],"token_tw":"加隨","token_en":"arks"},{"id":"t17_maven_interferes","name":"Maven Interferes","affix":"suffix","tier":"t17","en":["The Maven interferes with Players"],"zh_tw":["釋界干擾玩家"],"tags":["t17"],"token_tw":"干擾","token_en":"en i"},{"id":"t17_meteor_on_flask","name":"Meteor On Flask","affix":"suffix","tier":"t17","en":["Players are targeted by a Meteor when they use a Flask"],"zh_tw":["玩家使用藥劑時被隕石瞄準"],"tags":["t17"],"token_tw":"劑時","token_en":"a fl"},{"id":"t17_monsters_block","name":"Monsters Block","affix":"prefix","tier":"t17","en":["Monsters have #% Chance to Block Attack Damage"],"zh_tw":["怪物 #% 攻擊傷害格擋率"],"tags":["offence","defence","t17"],"token_tw":"攻擊傷","token_en":"ck d"},{"id":"t17_no_charges","name":"No Charges","affix":"suffix","tier":"t17","en":["Players cannot gain Endurance, Frenzy or Power Charges"],"zh_tw":["玩家無法獲得耐力、狂怒或暴擊球"],"tags":["offence","t17"],"token_tw":"力、","token_en":"in e"},{"id":"t17_remove_life_es_on_hit","name":"Remove Life Es On Hit","affix":"prefix","tier":"t17","en":["Rare and Unique Monsters remove #% of Life, Mana and Energy Shield from Players or their Minions on Hit"],"zh_tw":["稀有和傳奇怪物擊中玩家或其召喚物時移除 #% 生命、魔力和能量護盾"],"tags":["defence","t17"],"token_tw":"中玩","token_en":"d un"},{"id":"t17_runes_exarch","name":"Runes Exarch","affix":"prefix","tier":"t17","en":["Area contains Runes of the Searing Exarch"],"zh_tw":["區域內含有灼烙總督符文"],"tags":["t17"],"token_tw":"有灼","token_en":"arch"},{"id":"t17_sawblades","name":"Sawblades","affix":"suffix","tier":"t17","en":["Players are assaulted by Bloodstained Sawblades"],"zh_tw":["玩家受到血漬鋸刃攻擊"],"tags":["t17"],"token_tw":"刃攻","token_en":"ades"},{"id":"t17_shaper_touched","name":"Shaper Touched","affix":"prefix","tier":"t17","en":["Rare monsters in area are Shaper-Touched"],"zh_tw":["區域內的稀有怪物為塑界者之觸"],"tags":["t17"],"token_tw":"之觸","token_en":"-tou"},{"id":"t17_tentacle_fiends","name":"Tentacle Fiends","affix":"prefix","tier":"t17","en":["Area contains Unstable Tentacle Fiends"],"zh_tw":["區域內含有不穩定的惡魔觸手"],"tags":["t17"],"token_tw":"不穩","token_en":"acle"},{"id":"t17_terrain_chain","name":"Terrain Chain","affix":"prefix","tier":"t17","en":["Monsters' Projectiles can Chain when colliding with Terrain"],"zh_tw":["當怪物的投射物撞擊地面時連鎖"],"tags":["ground","offence","t17"],"token_tw":"撞擊","token_en":"' pr"},{"id":"t17_union_of_souls","name":"Union Of Souls","affix":"prefix","tier":"t17","en":["All Magic and Normal Monsters in Area are in a Union of Souls"],"zh_tw":["區域內的所有魔法和普通怪物處於聚魂狀態"],"tags":["t17"],"token_tw":"和普","token_en":"a un"},{"id":"t17_volatile_cores","name":"Volatile Cores","affix":"prefix","tier":"t17","en":["Rare Monsters have Volatile Cores"],"zh_tw":["稀有怪物擁有核息"],"tags":["t17"],"token_tw":"擁有","token_en":"atil"}];
+
+    const STORAGE_KEY = 'poe_map_regex_state_v1';
+    const state = {
+      selected: new Set(),
+      mode: 'exclude', // 'exclude' | 'include'
+      lang: 'tw',      // 'tw' | 'en'
+      tier: 'all',     // 'all' | 't16' | 't17'
+      cat: 'all',
+      search: '',
+      onlyChecked: false,
+      mobilePane: 'both',
+      minQuant: '',
+      minPack: ''
+    };
+
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+      if (Array.isArray(saved.selected)) state.selected = new Set(saved.selected);
+      if (saved.mode === 'include' || saved.mode === 'exclude') state.mode = saved.mode;
+      if (saved.lang === 'en' || saved.lang === 'tw') state.lang = saved.lang;
+    } catch (_) {}
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          selected: Array.from(state.selected),
+          mode: state.mode,
+          lang: state.lang
+        }));
+      } catch (_) {}
+    }
+
+    function digitRange(lo) {
+      if (lo >= 9) return '9';
+      if (lo === 8) return '[89]';
+      return `[${lo}-9]`;
+    }
+
+    function minValueRegex(threshold) {
+      const n = Math.max(1, Math.min(999, parseInt(threshold, 10) || 0));
+      if (n >= 100) {
+        const h = Math.floor(n / 100);
+        const rem = n % 100;
+        const branches = [];
+        if (rem === 0) {
+          branches.push(`${digitRange(h)}\\d\\d`);
+        } else {
+          const t = Math.floor(rem / 10);
+          const u = rem % 10;
+          if (u === 0) {
+            branches.push(`${h}${digitRange(t)}\\d`);
+          } else {
+            branches.push(`${h}${t}${digitRange(u)}`);
+            if (t < 9) branches.push(`${h}${digitRange(t + 1)}\\d`);
+          }
+          if (h < 9) branches.push(`${digitRange(h + 1)}\\d\\d`);
+        }
+        return branches.length === 1 ? branches[0] : `(${branches.join('|')})`;
+      }
+      if (n < 10) return `(${digitRange(n)}|\\d\\d|\\d{3})`;
+      const t = Math.floor(n / 10);
+      const u = n % 10;
+      const branches = [];
+      if (u === 0) {
+        branches.push(`${digitRange(t)}\\d`);
+      } else {
+        branches.push(`${t}${digitRange(u)}`);
+        if (t < 9) branches.push(`${digitRange(t + 1)}\\d`);
+      }
+      branches.push('\\d{3}');
+      return `(${branches.join('|')})`;
+    }
+
+    function buildRegex() {
+      const tokens = [];
+      for (const m of MAP_MODS) {
+        if (state.selected.has(m.id)) {
+          const tok = state.lang === 'tw' ? m.token_tw : m.token_en;
+          if (tok && !tokens.includes(tok)) tokens.push(tok);
+        }
+      }
+
+      const positives = [];
+      const q = parseInt(state.minQuant, 10);
+      if (q > 0) {
+        const nr = minValueRegex(q);
+        positives.push(state.lang === 'tw' ? `"物品數量.*\\+${nr}%"` : `"m q.*\\+${nr}%"`);
+      }
+      const p = parseInt(state.minPack, 10);
+      if (p > 0) {
+        const nr = minValueRegex(p);
+        positives.push(state.lang === 'tw' ? `"怪物群大小.*\\+${nr}%"` : `"iz.*\\+${nr}%"`);
+      }
+
+      const prefix = state.mode === 'exclude' ? '!' : '';
+      let mainNeg = tokens.length ? `"${prefix}${tokens.join('|')}"` : '';
+      const fullParts = [];
+      if (mainNeg) fullParts.push(mainNeg);
+      if (positives.length) fullParts.push(...positives);
+      const fullStr = fullParts.join(' ');
+
+      const outEl = document.getElementById('regex-output');
+      outEl.value = fullStr;
+
+      const countEl = document.getElementById('char-count');
+      countEl.textContent = `${fullStr.length} / 250`;
+      if (fullStr.length > 250) {
+        countEl.classList.add('text-[var(--error)]', 'border-[var(--error)]');
+      } else {
+        countEl.classList.remove('text-[var(--error)]', 'border-[var(--error)]');
+      }
+
+      document.getElementById('selected-badge').textContent = `已選 ${state.selected.size} 條`;
+
+      // Overflow split
+      const warnEl = document.getElementById('overflow-warning');
+      const partsEl = document.getElementById('overflow-parts');
+      if (fullStr.length > 250) {
+        warnEl.classList.remove('hidden');
+        const chunks = [];
+        let cur = [];
+        const baseOverhead = positives.join(' ').length + (positives.length ? 1 : 0);
+        const maxNegLen = Math.max(40, 250 - baseOverhead);
+        for (const tok of tokens) {
+          const candidate = `"${prefix}${[...cur, tok].join('|')}"`;
+          if (candidate.length > maxNegLen && cur.length > 0) {
+            chunks.push(`"${prefix}${cur.join('|')}"`);
+            cur = [tok];
+          } else {
+            cur.push(tok);
+          }
+        }
+        if (cur.length) chunks.push(`"${prefix}${cur.join('|')}"`);
+        if (positives.length && chunks.length) {
+          chunks[0] = `${chunks[0]} ${positives.join(' ')}`;
+        }
+        partsEl.innerHTML = chunks.map((c, idx) => `
+          <div class="flex items-center gap-2">
+            <span class="shrink-0 font-mono text-[var(--muted-foreground)]">第 ${idx + 1} 段 (${c.length}字):</span>
+            <input type="text" readonly value="${c.replace(/"/g, '&quot;')}" class="flex-1 px-2 py-1 rounded bg-[var(--card)] border border-[var(--border)] font-mono text-xs text-[var(--foreground)]" />
+            <button type="button" onclick="copyText('${c.replace(/'/g, "\\'").replace(/\\/g, "\\\\")}', this)" class="shrink-0 px-2 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] text-xs cursor-pointer">複製</button>
+          </div>
+        `).join('');
+      } else {
+        warnEl.classList.add('hidden');
+        partsEl.innerHTML = '';
+      }
+    }
+
+    function matchesFilter(m) {
+      if (state.tier !== 'all' && m.tier !== state.tier) return false;
+      if (state.cat !== 'all' && !m.tags.includes(state.cat)) return false;
+      if (state.onlyChecked && !state.selected.has(m.id)) return false;
+      if (state.search) {
+        const q = state.search.toLowerCase();
+        const hay = [m.name, ...m.zh_tw, ...m.en, m.token_tw, m.token_en].join(' ').toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    }
+
+    function renderModCard(m) {
+      const checked = state.selected.has(m.id);
+      const tok = state.lang === 'tw' ? m.token_tw : m.token_en;
+      const tierBadge = m.tier === 't17'
+        ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[var(--warning)] text-[var(--background)]">T17</span>`
+        : `<span class="px-1.5 py-0.5 rounded text-[10px] font-medium bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)]">T16</span>`;
+
+      return `
+        <label class="mod-row ${checked ? 'selected' : ''} flex items-start gap-2.5 p-2.5 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer transition select-none">
+          <input type="checkbox" data-id="${m.id}" ${checked ? 'checked' : ''} class="mod-cb mt-0.5 accent-[var(--primary)] shrink-0" />
+          <div class="flex-1 min-w-0">
+            <div class="flex flex-wrap items-center justify-between gap-1.5">
+              <div class="text-xs sm:text-sm font-medium leading-snug break-words">
+                ${m.zh_tw.join(' / ')}
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                ${tierBadge}
+                <code class="px-1.5 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] text-[11px] font-mono text-[var(--muted-foreground)]">${tok}</code>
+              </div>
+            </div>
+            <div class="text-xs text-[var(--muted-foreground)] mt-0.5 break-words">
+              <span class="font-medium">${m.name}</span> · ${m.en.join(' / ')}
+            </div>
+          </div>
+        </label>
+      `;
+    }
+
+    function render() {
+      const prefixes = MAP_MODS.filter(m => m.affix === 'prefix' && matchesFilter(m));
+      const suffixes = MAP_MODS.filter(m => m.affix === 'suffix' && matchesFilter(m));
+
+      const pChecked = prefixes.filter(m => state.selected.has(m.id)).length;
+      const sChecked = suffixes.filter(m => state.selected.has(m.id)).length;
+
+      document.getElementById('prefix-stats').textContent = `顯示 ${prefixes.length} 條 · 已選 ${pChecked}`;
+      document.getElementById('suffix-stats').textContent = `顯示 ${suffixes.length} 條 · 已選 ${sChecked}`;
+
+      document.getElementById('prefix-list').innerHTML = prefixes.length
+        ? prefixes.map(renderModCard).join('')
+        : `<div class="text-xs text-[var(--muted-foreground)] py-6 text-center">沒有符合條件的前綴詞綴</div>`;
+
+      document.getElementById('suffix-list').innerHTML = suffixes.length
+        ? suffixes.map(renderModCard).join('')
+        : `<div class="text-xs text-[var(--muted-foreground)] py-6 text-center">沒有符合條件的後綴詞綴</div>`;
+
+      document.querySelectorAll('.mod-cb').forEach(cb => {
+        cb.addEventListener('change', (e) => {
+          const id = e.target.dataset.id;
+          if (e.target.checked) state.selected.add(id);
+          else state.selected.delete(id);
+          saveState();
+          render();
+        });
+      });
+
+      // Sync mode/lang buttons
+      const exBtn = document.getElementById('mode-exclude');
+      const inBtn = document.getElementById('mode-include');
+      exBtn.className = `px-2.5 py-1 rounded-md font-medium transition cursor-pointer ${state.mode === 'exclude' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)]'}`;
+      inBtn.className = `px-2.5 py-1 rounded-md font-medium transition cursor-pointer ${state.mode === 'include' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)]'}`;
+
+      const twBtn = document.getElementById('lang-tw');
+      const enBtn = document.getElementById('lang-en');
+      twBtn.className = `px-2.5 py-1 rounded-md font-medium transition cursor-pointer ${state.lang === 'tw' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)]'}`;
+      enBtn.className = `px-2.5 py-1 rounded-md font-medium transition cursor-pointer ${state.lang === 'en' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)]'}`;
+
+      buildRegex();
+    }
+
+    function copyText(text, btn) {
+      if (!text) return;
+      const done = () => {
+        const orig = btn.textContent;
+        btn.textContent = '已複製!';
+        setTimeout(() => { btn.textContent = orig; }, 1400);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+      } else {
+        fallbackCopy(text, done);
+      }
+    }
+
+    function fallbackCopy(text, cb) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (_) {}
+      document.body.removeChild(ta);
+      cb();
+    }
+
+    // Event bindings
+    document.getElementById('mode-exclude').addEventListener('click', () => { state.mode = 'exclude'; saveState(); render(); });
+    document.getElementById('mode-include').addEventListener('click', () => { state.mode = 'include'; saveState(); render(); });
+    document.getElementById('lang-tw').addEventListener('click', () => { state.lang = 'tw'; saveState(); render(); });
+    document.getElementById('lang-en').addEventListener('click', () => { state.lang = 'en'; saveState(); render(); });
+
+    const searchInput = document.getElementById('search-input');
+    const clearSearch = document.getElementById('clear-search');
+    searchInput.addEventListener('input', (e) => {
+      state.search = e.target.value.trim();
+      clearSearch.classList.toggle('hidden', !state.search);
+      render();
+    });
+    clearSearch.addEventListener('click', () => {
+      searchInput.value = '';
+      state.search = '';
+      clearSearch.classList.add('hidden');
+      render();
+    });
+
+    document.querySelectorAll('.tier-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tier-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.tier = btn.dataset.tier;
+        render();
+      });
+    });
+
+    document.querySelectorAll('.cat-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.cat-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.cat = btn.dataset.cat;
+        render();
+      });
+    });
+
+    document.getElementById('only-checked').addEventListener('change', (e) => {
+      state.onlyChecked = e.target.checked;
+      render();
+    });
+
+    document.getElementById('min-quant').addEventListener('input', (e) => {
+      state.minQuant = e.target.value;
+      buildRegex();
+    });
+    document.getElementById('min-pack').addEventListener('input', (e) => {
+      state.minPack = e.target.value;
+      buildRegex();
+    });
+
+    document.getElementById('copy-btn').addEventListener('click', (e) => {
+      copyText(document.getElementById('regex-output').value, e.target);
+    });
+
+    document.getElementById('preset-danger').addEventListener('click', () => {
+      ['t16_punishing', 't16_mirrored', 't16_of_stasis', 't16_of_congealment'].forEach(id => state.selected.add(id));
+      saveState();
+      render();
+    });
+
+    document.getElementById('select-visible').addEventListener('click', () => {
+      MAP_MODS.filter(matchesFilter).forEach(m => state.selected.add(m.id));
+      saveState();
+      render();
+    });
+
+    document.getElementById('clear-all').addEventListener('click', () => {
+      state.selected.clear();
+      saveState();
+      render();
+    });
+
+    document.querySelectorAll('.pane-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.pane-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const pane = btn.dataset.pane;
+        document.getElementById('prefix-section').classList.toggle('hidden', pane === 'suffix');
+        document.getElementById('suffix-section').classList.toggle('hidden', pane === 'prefix');
+      });
+    });
+
+    render();
+  </script>
+</body>
+</html>
